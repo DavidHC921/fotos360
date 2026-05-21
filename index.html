@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Visor 360°</title>
+<style>
+  :root {
+    --bg-deep: #0a0a0c;
+    --bg-panel: #14141a;
+    --line: #2a2a35;
+    --ink: #e8e8ee;
+    --ink-dim: #8a8a99;
+    --accent: #d4ff3a;
+    --danger: #ff5a5a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg-deep);
+    color: var(--ink);
+    font-family: 'Helvetica Neue', 'Inter', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background-image:
+      radial-gradient(circle at 20% 10%, rgba(212, 255, 58, 0.04) 0%, transparent 40%),
+      radial-gradient(circle at 80% 90%, rgba(212, 255, 58, 0.03) 0%, transparent 40%);
+  }
+  header {
+    padding: 1.25rem 2rem;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(20, 20, 26, 0.6);
+    backdrop-filter: blur(10px);
+  }
+  .brand {
+    font-family: 'Courier New', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+  .brand span { color: var(--accent); }
+  .counter {
+    font-family: 'Courier New', monospace;
+    font-size: 0.75rem;
+    letter-spacing: 0.2em;
+    color: var(--ink-dim);
+  }
+  .counter strong { color: var(--ink); font-weight: 400; }
+  main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+    gap: 1.5rem;
+  }
+  .stage {
+    width: 100%;
+    max-width: 720px;
+    aspect-ratio: 1;
+    background: var(--bg-panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    position: relative;
+    overflow: hidden;
+    cursor: grab;
+  }
+  .stage.dragging { cursor: grabbing; }
+  .stage::before, .stage::after {
+    content: '';
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    border-color: var(--accent);
+    border-style: solid;
+    pointer-events: none;
+    z-index: 3;
+  }
+  .stage::before { top: 12px; left: 12px; border-width: 1px 0 0 1px; }
+  .stage::after { bottom: 12px; right: 12px; border-width: 0 1px 1px 0; }
+  .image-wrap {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+  }
+  .image-wrap img {
+    max-width: 100%;
+    max-height: 100%;
+    pointer-events: none;
+    -webkit-user-drag: none;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+    text-align: center;
+    gap: 1.5rem;
+    background: var(--bg-panel);
+    z-index: 5;
+  }
+  .overlay.hidden { display: none; }
+  .loader {
+    width: 56px;
+    height: 56px;
+    border: 1px solid var(--line);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .overlay h2 {
+    font-size: 1rem;
+    font-weight: 400;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+  }
+  .overlay p {
+    color: var(--ink-dim);
+    font-size: 0.85rem;
+    max-width: 420px;
+    line-height: 1.6;
+  }
+  .overlay code {
+    background: var(--bg-deep);
+    padding: 2px 8px;
+    color: var(--accent);
+    font-size: 0.8rem;
+    border: 1px solid var(--line);
+  }
+  .overlay .error-icon { color: var(--danger); font-size: 2rem; }
+  .hint {
+    position: absolute;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: 'Courier New', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.2em;
+    color: var(--ink-dim);
+    pointer-events: none;
+    z-index: 2;
+    opacity: 0;
+    transition: opacity 0.4s;
+  }
+  .stage.ready .hint { opacity: 1; }
+  .controls {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s;
+  }
+  .controls.visible { opacity: 1; pointer-events: auto; }
+
+  /* PLAY BUTTON - grande y prominente */
+  .play-main {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--bg-deep);
+    border: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    box-shadow: 0 0 0 0 rgba(212, 255, 58, 0.5);
+    position: relative;
+  }
+  .play-main:hover {
+    transform: scale(1.08);
+    box-shadow: 0 0 0 8px rgba(212, 255, 58, 0.15);
+  }
+  .play-main:active { transform: scale(0.96); }
+  .play-main svg {
+    width: 26px;
+    height: 26px;
+    transition: transform 0.2s;
+  }
+  .play-main .icon-play { display: block; margin-left: 3px; }
+  .play-main .icon-pause { display: none; }
+  .play-main.playing .icon-play { display: none; }
+  .play-main.playing .icon-pause { display: block; }
+
+  .play-main.playing::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
+    border: 1px solid var(--accent);
+    border-radius: 50%;
+    opacity: 0.4;
+    animation: pulse-ring 1.5s ease-out infinite;
+  }
+  @keyframes pulse-ring {
+    0% { transform: scale(1); opacity: 0.4; }
+    100% { transform: scale(1.3); opacity: 0; }
+  }
+  .ctrl-btn {
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid var(--line);
+    padding: 0.6rem 1.2rem;
+    font-family: 'Courier New', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .ctrl-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .ctrl-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(212, 255, 58, 0.05);
+  }
+  .ctrl-btn svg { width: 12px; height: 12px; }
+  .speed-control {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    border: 1px solid var(--line);
+    padding: 0.6rem 1rem;
+  }
+  .speed-control label {
+    font-family: 'Courier New', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--ink-dim);
+  }
+  .speed-control input {
+    -webkit-appearance: none;
+    width: 80px;
+    height: 2px;
+    background: var(--line);
+    outline: none;
+  }
+  .speed-control input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    background: var(--accent);
+    cursor: pointer;
+    border-radius: 50%;
+  }
+  .speed-control input::-moz-range-thumb {
+    width: 12px; height: 12px;
+    background: var(--accent);
+    cursor: pointer;
+    border-radius: 50%;
+    border: none;
+  }
+  .progress {
+    width: 100%;
+    max-width: 720px;
+    height: 2px;
+    background: var(--line);
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .progress.visible { opacity: 1; }
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    width: 0%;
+    transition: width 0.1s linear;
+  }
+  footer {
+    padding: 1rem 2rem;
+    border-top: 1px solid var(--line);
+    font-family: 'Courier New', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    color: var(--ink-dim);
+    text-transform: uppercase;
+    text-align: center;
+  }
+  @media (max-width: 600px) {
+    header, footer { padding: 1rem; }
+    main { padding: 1rem; }
+    .brand { font-size: 0.65rem; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">360° <span>·</span> Product Viewer</div>
+  <div class="counter">Frame <strong id="frame-num">00</strong> / <strong id="total-frames">09</strong></div>
+</header>
+
+<main>
+  <div class="stage" id="stage">
+    <div class="image-wrap" id="imgWrap"></div>
+
+    <div class="overlay" id="loadingOverlay">
+      <div class="loader"></div>
+      <h2>Cargando imágenes</h2>
+      <p id="loadingStatus">0 / 9</p>
+    </div>
+
+    <div class="overlay hidden" id="errorOverlay">
+      <div class="error-icon">⚠</div>
+      <h2>No se encontraron las imágenes</h2>
+      <p>Verifica que este archivo HTML esté en la misma carpeta que las fotos <code>DSC_7068.JPG</code> a <code>DSC_7076.JPG</code>.</p>
+      <p style="font-size: 0.75rem;">Si abriste el HTML con doble clic y no carga, prueba con Firefox, o sirve la carpeta con un servidor local.</p>
+    </div>
+
+    <div class="hint">← Arrastra para rotar →</div>
+  </div>
+
+  <div class="controls" id="controls">
+    <button class="play-main" id="playBtn" aria-label="Reproducir rotación">
+      <svg class="icon-play" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M8 5v14l11-7z"/>
+      </svg>
+      <svg class="icon-pause" viewBox="0 0 24 24" fill="currentColor">
+        <rect x="6" y="5" width="4" height="14" rx="1"/>
+        <rect x="14" y="5" width="4" height="14" rx="1"/>
+      </svg>
+    </button>
+    <button class="ctrl-btn" id="reverseBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>
+      </svg>
+      <span>Invertir</span>
+    </button>
+    <div class="speed-control">
+      <label>Velocidad</label>
+      <input type="range" id="speedSlider" min="30" max="300" value="100">
+    </div>
+  </div>
+
+  <div class="progress" id="progress">
+    <div class="progress-fill" id="progressFill"></div>
+  </div>
+</main>
+
+<footer>
+  Drag · Scroll · Arrows · Space &nbsp;·&nbsp; DSC_7068 → DSC_7076
+</footer>
+
+<script>
+(() => {
+  // === CONFIGURACIÓN ===
+  // Si cambian los nombres de tus archivos, edita esta lista
+  const IMAGE_FILES = [
+    'DSC_7077.JPG',
+    'DSC_7078.JPG',
+    'DSC_7079.JPG',
+    'DSC_7080.JPG',
+    'DSC_7081.JPG',
+    'DSC_7082.JPG',
+    'DSC_7083.JPG'
+  ];
+  // ======================
+
+  const stage = document.getElementById('stage');
+  const imgWrap = document.getElementById('imgWrap');
+  const loadingOverlay = document.getElementById('loadingOverlay');
+  const loadingStatus = document.getElementById('loadingStatus');
+  const errorOverlay = document.getElementById('errorOverlay');
+  const controls = document.getElementById('controls');
+  const progress = document.getElementById('progress');
+  const progressFill = document.getElementById('progressFill');
+  const playBtn = document.getElementById('playBtn');
+  const reverseBtn = document.getElementById('reverseBtn');
+  const speedSlider = document.getElementById('speedSlider');
+  const frameNum = document.getElementById('frame-num');
+  const totalFrames = document.getElementById('total-frames');
+
+  totalFrames.textContent = String(IMAGE_FILES.length).padStart(2, '0');
+
+  let frames = [];
+  let currentIndex = 0;
+  let isPlaying = false;
+  let direction = 1;
+  let playInterval = null;
+  let speed = 100;
+
+  function preloadAll() {
+    let loaded = 0;
+    const total = IMAGE_FILES.length;
+    return Promise.all(IMAGE_FILES.map(src => new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        loaded++;
+        loadingStatus.textContent = `${loaded} / ${total}`;
+        resolve({ src, ok: true });
+      };
+      img.onerror = () => {
+        loaded++;
+        loadingStatus.textContent = `${loaded} / ${total}`;
+        resolve({ src, ok: false });
+      };
+      img.src = src;
+    })));
+  }
+
+  async function init() {
+    const results = await preloadAll();
+    const successful = results.filter(r => r.ok).map(r => r.src);
+
+    if (successful.length === 0) {
+      loadingOverlay.classList.add('hidden');
+      errorOverlay.classList.remove('hidden');
+      return;
+    }
+
+    frames = successful;
+    loadingOverlay.classList.add('hidden');
+    controls.classList.add('visible');
+    progress.classList.add('visible');
+    stage.classList.add('ready');
+    showFrame(0);
+  }
+
+  function showFrame(idx) {
+    if (frames.length === 0) return;
+    currentIndex = ((idx % frames.length) + frames.length) % frames.length;
+    imgWrap.innerHTML = `<img src="${frames[currentIndex]}" alt="Frame ${currentIndex + 1}">`;
+    frameNum.textContent = String(currentIndex + 1).padStart(2, '0');
+    progressFill.style.width = `${((currentIndex + 1) / frames.length) * 100}%`;
+  }
+
+  let isDragging = false;
+  let startX = 0;
+  let startIndex = 0;
+
+  function onDragStart(clientX) {
+    if (frames.length === 0) return;
+    isDragging = true;
+    startX = clientX;
+    startIndex = currentIndex;
+    stage.classList.add('dragging');
+    if (isPlaying) togglePlay();
+  }
+  function onDragMove(clientX) {
+    if (!isDragging) return;
+    const deltaX = clientX - startX;
+    const sensitivity = stage.offsetWidth / frames.length;
+    const frameDelta = Math.round(deltaX / sensitivity);
+    showFrame(startIndex - frameDelta);
+  }
+  function onDragEnd() {
+    isDragging = false;
+    stage.classList.remove('dragging');
+  }
+
+  stage.addEventListener('mousedown', e => onDragStart(e.clientX));
+  window.addEventListener('mousemove', e => onDragMove(e.clientX));
+  window.addEventListener('mouseup', onDragEnd);
+  stage.addEventListener('touchstart', e => onDragStart(e.touches[0].clientX), { passive: true });
+  window.addEventListener('touchmove', e => onDragMove(e.touches[0].clientX), { passive: true });
+  window.addEventListener('touchend', onDragEnd);
+
+  stage.addEventListener('wheel', e => {
+    if (frames.length === 0) return;
+    e.preventDefault();
+    showFrame(currentIndex + (e.deltaY > 0 ? 1 : -1));
+  }, { passive: false });
+
+  function togglePlay() {
+    isPlaying = !isPlaying;
+    playBtn.classList.toggle('playing', isPlaying);
+    if (isPlaying) {
+      playInterval = setInterval(() => showFrame(currentIndex + direction), speed);
+    } else {
+      clearInterval(playInterval);
+    }
+  }
+
+  playBtn.addEventListener('click', togglePlay);
+
+  reverseBtn.addEventListener('click', () => {
+    direction *= -1;
+    reverseBtn.classList.toggle('active', direction === -1);
+  });
+
+  speedSlider.addEventListener('input', e => {
+    speed = 330 - parseInt(e.target.value);
+    if (isPlaying) {
+      clearInterval(playInterval);
+      playInterval = setInterval(() => showFrame(currentIndex + direction), speed);
+    }
+  });
+
+  window.addEventListener('keydown', e => {
+    if (frames.length === 0) return;
+    if (e.key === 'ArrowLeft') showFrame(currentIndex - 1);
+    if (e.key === 'ArrowRight') showFrame(currentIndex + 1);
+    if (e.key === ' ') { e.preventDefault(); togglePlay(); }
+  });
+
+  init();
+})();
+</script>
+
+</body>
+</html>
